@@ -1,0 +1,22 @@
+[workspace]
+members = [
+    "shared",
+    "api-gateway",
+    "player-service",
+    "matchmaking-service",
+    "metrics-service",
+    "simulator-service",
+    "benchmarks",
+]
+resolver = "2"
+
+[profile.release]
+opt-level = 2        # level 3 uses significantly more memory during optimization
+lto = false          # thin/fat LTO is the biggest single source of peak RAM
+codegen-units = 4    # more units = smaller chunks = lower per-unit memory
+panic = "abort"
+strip = true         # strip debug symbols → smaller binaries
+
+[profile.bench]
+inherits = "release"
+debug = true

@@ -1,0 +1,120 @@
+networks:
+  matchmaking:
+    driver: bridge
+
+services:
+  # ─── Metrics Service (no upstream deps) ────────────────────────────────────
+  metrics-service:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: metrics-service
+    networks: [matchmaking]
+    ports:
+      - "8084:8084"
+    environment:
+      RUST_LOG: "metrics_service=info"
+      METRICS_SERVICE_LISTEN: "0.0.0.0:8084"
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8084/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+  # ─── Matchmaking Service ────────────────────────────────────────────────────
+  matchmaking-service:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: matchmaking-service
+    networks: [matchmaking]
+    ports:
+      - "8082:8082"
+    environment:
+      RUST_LOG: "matchmaking_service=info"
+      MATCHMAKING_LISTEN: "0.0.0.0:8082"
+      METRICS_SERVICE_URL: "http://metrics-service:8084"
+      NUM_WORKERS: "4"
+      MMR_BUCKET_SIZE: "100"
+      EVENT_BUS_CAPACITY: "65536"
+      USE_OPTIMAL_BALANCE: "false"
+    depends_on:
+      metrics-service:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8082/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+  # ─── Player Service ─────────────────────────────────────────────────────────
+  player-service:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: player-service
+    networks: [matchmaking]
+    ports:
+      - "8081:8081"
+    environment:
+      RUST_LOG: "player_service=info"
+      PLAYER_SERVICE_LISTEN: "0.0.0.0:8081"
+      MATCHMAKING_SERVICE_URL: "http://matchmaking-service:8082"
+      EVENT_BUS_CAPACITY: "65536"
+    depends_on:
+      matchmaking-service:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8081/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+  # ─── API Gateway ────────────────────────────────────────────────────────────
+  api-gateway:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: api-gateway
+    networks: [matchmaking]
+    ports:
+      - "8080:8080"
+    environment:
+      RUST_LOG: "api_gateway=info"
+      GATEWAY_LISTEN: "0.0.0.0:8080"
+      PLAYER_SERVICE_URL: "http://player-service:8081"
+      METRICS_SERVICE_URL: "http://metrics-service:8084"
+      REQUEST_TIMEOUT_MS: "5000"
+    depends_on:
+      player-service:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8080/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+  # ─── Simulator Service ──────────────────────────────────────────────────────
+  simulator-service:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: simulator-service
+    networks: [matchmaking]
+    ports:
+      - "8085:8085"
+    environment:
+      RUST_LOG: "simulator_service=info"
+      SIMULATOR_LISTEN: "0.0.0.0:8085"
+      GATEWAY_URL: "http://api-gateway:8080"
+      DEFAULT_PLAYERS: "2000"
+      DEFAULT_CONCURRENCY: "200"
+      ARRIVAL_RATE_MS: "5"
+    depends_on:
+      api-gateway:
+        condition: service_healthy
+    restart: unless-stopped
